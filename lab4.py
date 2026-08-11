@@ -1,81 +1,245 @@
-import csv
+# ============================================================
+# Candidate Elimination Algorithm
+# ============================================================
+# Dataset: EnjoySport
+# Attributes: Sky, AirTemp, Humidity, Wind
+# Target: EnjoySport
+# ============================================================
 
-def load_csv(filename):
-    with open(filename, 'r') as file:
-        reader = csv.reader(file)
-        data = list(reader)
-        # Separate headers and data instances
-        headers = data[0][:-1]
-        instances = [row[:-1] for row in data[1:]]
-        labels = [row[-1] for row in data[1:]]
-    return headers, instances, labels
 
-def candidate_elimination(filename):
-    headers, concepts, target = load_csv(filename)
-    num_attributes = len(concepts[0])
+# Training Dataset
+data = [
+    ["Sunny", "Warm", "Normal", "Strong", "Yes"],  # D1
+    ["Sunny", "Warm", "High",   "Strong", "Yes"],  # D2
+    ["Rainy", "Cold", "High",   "Strong", "No"],   # D3
+    ["Sunny", "Warm", "High",   "Weak",   "Yes"]   # D4
+]
 
-    # Initialization
-    # S0: Most Specific Hypothesis ['0', '0', '0', '0']
-    # G0: Most General Hypothesis ['?', '?', '?', '?']
-    specific_h = ['0'] * num_attributes
-    general_h = [['?' for _ in range(num_attributes)] for _ in range(num_attributes)]
 
-    print(f"Initial S0: {specific_h}")
-    print(f"Initial G0: {general_h}\n" + "="*50)
+# Attribute domains
+domains = [
+    ["Sunny", "Rainy"],       # Sky
+    ["Warm", "Cold"],         # AirTemp
+    ["Normal", "High"],       # Humidity
+    ["Strong", "Weak"]        # Wind
+]
 
-    for i, (instance, label) in enumerate(zip(concepts, target), 1):
-        print(f"\nProcessing Instance D{i}: {instance} | Target: {label}")
 
-        if label == 'Yes':
-            # Handle Positive Instance
-            # 1. Update Specific Hypothesis (S)
-            for j in range(num_attributes):
-                if specific_h[j] == '0':
-                    specific_h[j] = instance[j]
-                elif specific_h[j] != instance[j]:
-                    specific_h[j] = '?'
+# ------------------------------------------------------------
+# Function to check whether a hypothesis covers an instance
+# ------------------------------------------------------------
+def covers(hypothesis, instance):
+    for h, value in zip(hypothesis, instance):
 
-            # 2. Remove inconsistent hypotheses from G
-            general_h = [
-                g for g in general_h
-                if all(g[k] == '?' or g[k] == specific_h[k] for k in range(num_attributes))
-            ]
+        # '?' matches any value
+        if h == "?":
+            continue
 
-        elif label == 'No':
-            # Handle Negative Instance
-            # 1. Minimally specialize G to exclude negative instance
-            new_general_h = []
-            for g in general_h:
-                for j in range(num_attributes):
-                    if g[j] == '?':
-                        if instance[j] != specific_h[j] and specific_h[j] != '0':
-                            new_g = g.copy()
-                            new_g[j] = specific_h[j]
-                            new_general_h.append(new_g)
-            general_h = new_general_h
+        # '∅' does not cover anything
+        if h == "∅":
+            return False
 
-        # Filter out duplicates and invalid general hypotheses
-        general_h = [g for g in general_h if g != ['?'] * num_attributes or label != 'No']
+        # Different values means hypothesis does not cover instance
+        if h != value:
+            return False
 
-        print(f"S{i} = {specific_h}")
-        print(f"G{i} = {general_h}")
+    return True
 
-    # Final pruning: remove hypotheses from G that are less general than S
-    final_general_h = []
-    for g in general_h:
-        is_consistent = True
-        for k in range(num_attributes):
-            if g[k] != '?' and g[k] != specific_h[k]:
-                is_consistent = False
-                break
-        if is_consistent:
-            final_general_h.append(g)
 
-    print("\n" + "="*50)
-    print("FINAL RESULTS")
-    print("="*50)
-    print(f"S_final: {specific_h}")
-    print(f"G_final: {final_general_h}")
+# ------------------------------------------------------------
+# Check whether h1 is more general than or equal to h2
+# ------------------------------------------------------------
+def more_general_or_equal(h1, h2):
 
-if __name__ == "__main__":
-    candidate_elimination('dataset.csv')
+    for a, b in zip(h1, h2):
+
+        if a == "?":
+            continue
+
+        if a != b:
+            return False
+
+    return True
+
+
+# ------------------------------------------------------------
+# Minimal Generalization
+# Used for a positive example
+# ------------------------------------------------------------
+def minimal_generalization(S, instance):
+
+    new_S = S.copy()
+
+    for i in range(len(S)):
+
+        # If S is completely specific initially
+        if S[i] == "∅":
+            new_S[i] = instance[i]
+
+        # If S has a different value, generalize to '?'
+        elif S[i] != instance[i]:
+            new_S[i] = "?"
+
+    return new_S
+
+
+# ------------------------------------------------------------
+# Minimal Specializations
+# Used for a negative example
+# ------------------------------------------------------------
+def minimal_specializations(hypothesis, instance):
+
+    specializations = []
+
+    for i in range(len(hypothesis)):
+
+        # Only '?' can be specialized
+        if hypothesis[i] == "?":
+
+            for value in domains[i]:
+
+                # Do not use the value present in
+                # the negative example
+                if value != instance[i]:
+
+                    new_hypothesis = hypothesis.copy()
+                    new_hypothesis[i] = value
+
+                    specializations.append(new_hypothesis)
+
+    return specializations
+
+
+# ------------------------------------------------------------
+# Print G nicely
+# ------------------------------------------------------------
+def print_G(G):
+
+    if len(G) == 0:
+        print("G = {}")
+        return
+
+    print("G = {")
+
+    for hypothesis in G:
+        print("     <" + ", ".join(hypothesis) + ">")
+
+    print("}")
+
+
+# ============================================================
+# INITIALIZATION
+# ============================================================
+
+# Most Specific Boundary
+S = ["∅", "∅", "∅", "∅"]
+
+# Most General Boundary
+G = [["?", "?", "?", "?"]]
+
+
+print("=" * 60)
+print("       CANDIDATE ELIMINATION ALGORITHM")
+print("=" * 60)
+
+print("\nInitial Boundaries:")
+print("S = <" + ", ".join(S) + ">")
+print_G(G)
+
+
+# ============================================================
+# PROCESS TRAINING INSTANCES
+# ============================================================
+
+for step, row in enumerate(data, start=1):
+
+    instance = row[:4]
+    target = row[4]
+
+    print("\n" + "=" * 60)
+    print(f"Processing D{step}")
+    print("Instance:", row)
+    print("=" * 60)
+
+    # --------------------------------------------------------
+    # POSITIVE INSTANCE
+    # --------------------------------------------------------
+    if target == "Yes":
+
+        # Step 1: Generalize S to cover the positive example
+        if not covers(S, instance):
+            S = minimal_generalization(S, instance)
+
+        # Step 2: Remove hypotheses from G
+        # that do not cover the positive example
+        new_G = []
+
+        for g in G:
+            if covers(g, instance):
+                new_G.append(g)
+
+        G = new_G
+
+        print("\nPositive Instance (Yes)")
+        print("After Generalization:")
+
+    # --------------------------------------------------------
+    # NEGATIVE INSTANCE
+    # --------------------------------------------------------
+    else:
+
+        # Step 1: Specialize G to exclude the negative example
+        new_G = []
+
+        for g in G:
+
+            # If G hypothesis covers the negative example,
+            # it must be specialized
+            if covers(g, instance):
+
+                specializations = minimal_specializations(
+                    g, instance
+                )
+
+                for h in specializations:
+
+                    # Keep only hypotheses that are
+                    # at least as general as S
+                    if more_general_or_equal(h, S):
+                        new_G.append(h)
+
+            else:
+                # If it already excludes the negative example,
+                # keep it
+                new_G.append(g)
+
+        G = new_G
+
+        print("\nNegative Instance (No)")
+        print("After Specialization:")
+
+    # --------------------------------------------------------
+    # Display boundaries after each instance
+    # --------------------------------------------------------
+
+    print("\nS =", "<" + ", ".join(S) + ">")
+    print_G(G)
+
+
+# ============================================================
+# FINAL VERSION SPACE
+# ============================================================
+
+print("\n" + "=" * 60)
+print("             FINAL VERSION SPACE")
+print("=" * 60)
+
+print("\nMost Specific Boundary (S):")
+print("<" + ", ".join(S) + ">")
+
+print("\nMost General Boundary (G):")
+print_G(G)
+
+print("\n" + "=" * 60)
+print("                 PROGRAM END")
+print("=" * 60)
